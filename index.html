@@ -1,0 +1,826 @@
+import React, { useState } from 'react';
+import { Settings, ShoppingCart, Package, Users, FileText, Send, Printer, Search, Plus, X, Check, AlertCircle, UtensilsCrossed, Coffee, Clock, ChefHat, Home } from 'lucide-react';
+
+const RestaurantPOS = () => {
+  const initialProducts = [
+    { id: 1, code: 'PROD001', name: 'Hamburguesa Clasica', price: 25000, tax: 19, stock: 100, category: 'Platos Principales' },
+    { id: 2, code: 'PROD002', name: 'Pizza Margarita', price: 35000, tax: 19, stock: 50, category: 'Platos Principales' },
+    { id: 3, code: 'PROD003', name: 'Ensalada Cesar', price: 18000, tax: 19, stock: 80, category: 'Entradas' },
+    { id: 4, code: 'PROD004', name: 'Coca Cola', price: 5000, tax: 19, stock: 200, category: 'Bebidas' },
+    { id: 5, code: 'PROD005', name: 'Cerveza Corona', price: 8000, tax: 19, stock: 150, category: 'Bebidas' },
+    { id: 6, code: 'PROD006', name: 'Tiramisu', price: 12000, tax: 19, stock: 30, category: 'Postres' }
+  ];
+
+  const initialTables = [
+    { id: 1, number: 1, status: 'available', order: null, capacity: 4 },
+    { id: 2, number: 2, status: 'occupied', order: { items: [{ id: 1, name: 'Hamburguesa Clasica', price: 25000, quantity: 2, tax: 19 }], waiter: 'Juan' }, capacity: 2 },
+    { id: 3, number: 3, status: 'available', order: null, capacity: 6 },
+    { id: 4, number: 4, status: 'available', order: null, capacity: 4 },
+    { id: 5, number: 5, status: 'occupied', order: { items: [{ id: 2, name: 'Pizza Margarita', price: 35000, quantity: 1, tax: 19 }], waiter: 'Maria' }, capacity: 2 },
+    { id: 6, number: 6, status: 'available', order: null, capacity: 8 },
+    { id: 7, number: 7, status: 'reserved', order: null, capacity: 4 },
+    { id: 8, number: 8, status: 'available', order: null, capacity: 4 }
+  ];
+
+  const initialOrders = [
+    {
+      id: 'CMD001',
+      type: 'table',
+      tableNumber: 2,
+      items: [
+        { name: 'Hamburguesa Clasica', quantity: 2, notes: 'Sin cebolla' },
+        { name: 'Coca Cola', quantity: 2, notes: '' }
+      ],
+      waiter: 'Juan',
+      time: '14:35',
+      status: 'pending'
+    },
+    {
+      id: 'CMD002',
+      type: 'quick',
+      items: [
+        { name: 'Pizza Margarita', quantity: 1, notes: 'Extra queso' }
+      ],
+      waiter: 'Maria',
+      time: '14:40',
+      status: 'preparing'
+    }
+  ];
+
+  const [activeTab, setActiveTab] = useState('tables');
+  const [activeOrderType, setActiveOrderType] = useState('tables');
+  const [products, setProducts] = useState(initialProducts);
+  const [tables, setTables] = useState(initialTables);
+  const [pendingOrders, setPendingOrders] = useState(initialOrders);
+  const [selectedTable, setSelectedTable] = useState(null);
+  const [currentOrder, setCurrentOrder] = useState([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('Todos');
+  const [waiterName, setWaiterName] = useState('');
+  const [orderNotes, setOrderNotes] = useState({});
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [orderToPrint, setOrderToPrint] = useState(null);
+  const [notification, setNotification] = useState(null);
+  const [customer, setCustomer] = useState(null);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+
+  const categories = ['Todos', 'Platos Principales', 'Entradas', 'Bebidas', 'Postres'];
+
+  const showNotification = (message, type) => {
+    if (!type) {
+      type = 'success';
+    }
+    setNotification({ message: message, type: type });
+    setTimeout(() => {
+      setNotification(null);
+    }, 3000);
+  };
+
+  const addToOrder = (product) => {
+    const existing = currentOrder.find(item => item.id === product.id);
+    if (existing) {
+      setCurrentOrder(currentOrder.map(item => {
+        if (item.id === product.id) {
+          return { ...item, quantity: item.quantity + 1 };
+        }
+        return item;
+      }));
+    } else {
+      setCurrentOrder([...currentOrder, { ...product, quantity: 1 }]);
+    }
+  };
+
+  const updateQuantity = (productId, quantity) => {
+    if (quantity <= 0) {
+      setCurrentOrder(currentOrder.filter(item => item.id !== productId));
+      return;
+    }
+    setCurrentOrder(currentOrder.map(item => {
+      if (item.id === productId) {
+        return { ...item, quantity: quantity };
+      }
+      return item;
+    }));
+  };
+
+  const updateNotes = (productId, notes) => {
+    const newNotes = { ...orderNotes };
+    newNotes[productId] = notes;
+    setOrderNotes(newNotes);
+  };
+
+  const calculateTotal = (items) => {
+    if (!items) {
+      items = currentOrder;
+    }
+    const subtotal = items.reduce((sum, item) => {
+      return sum + (item.price * item.quantity);
+    }, 0);
+    const tax = items.reduce((sum, item) => {
+      const itemSubtotal = item.price * item.quantity;
+      return sum + (itemSubtotal * item.tax / 100);
+    }, 0);
+    return { subtotal: subtotal, tax: tax, total: subtotal + tax };
+  };
+
+  const sendToKitchen = () => {
+    if (currentOrder.length === 0) {
+      showNotification('No hay items en la orden', 'error');
+      return;
+    }
+
+    if (!waiterName) {
+      showNotification('Ingrese el nombre del mesero', 'error');
+      return;
+    }
+
+    const orderWithNotes = currentOrder.map(item => {
+      return {
+        ...item,
+        notes: orderNotes[item.id] || ''
+      };
+    });
+
+    const now = new Date();
+    const timeString = now.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+    
+    const newOrder = {
+      id: 'CMD' + (pendingOrders.length + 1).toString().padStart(3, '0'),
+      type: activeOrderType,
+      tableNumber: selectedTable ? selectedTable.number : null,
+      items: orderWithNotes,
+      waiter: waiterName,
+      time: timeString,
+      status: 'pending',
+      timestamp: now
+    };
+
+    setPendingOrders([newOrder, ...pendingOrders]);
+
+    if (selectedTable) {
+      setTables(tables.map(table => {
+        if (table.id === selectedTable.id) {
+          return { 
+            ...table, 
+            status: 'occupied', 
+            order: { items: orderWithNotes, waiter: waiterName } 
+          };
+        }
+        return table;
+      }));
+    }
+
+    setOrderToPrint(newOrder);
+    setShowPrintPreview(true);
+    
+    setCurrentOrder([]);
+    setOrderNotes({});
+    showNotification('Comanda enviada a cocina', 'success');
+  };
+
+  const completeOrder = (orderId) => {
+    setPendingOrders(pendingOrders.filter(order => order.id !== orderId));
+    showNotification('Orden completada', 'success');
+  };
+
+  const closeTable = () => {
+    if (!selectedTable) return;
+    
+    setTables(tables.map(table => {
+      if (table.id === selectedTable.id) {
+        return { ...table, status: 'available', order: null };
+      }
+      return table;
+    }));
+    
+    setSelectedTable(null);
+    setCurrentOrder([]);
+    showNotification('Mesa cerrada', 'success');
+  };
+
+  const KitchenPrintPreview = ({ order }) => {
+    if (!order) return null;
+
+    const handlePrint = () => {
+      window.print();
+      showNotification('Comanda enviada a impresora', 'success');
+    };
+
+    const handleClose = () => {
+      setShowPrintPreview(false);
+    };
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="bg-white rounded-lg p-6 max-w-md w-full">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold">Vista Previa - Comanda Cocina</h3>
+            <button onClick={handleClose}>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="border-2 border-dashed border-gray-300 p-4 font-mono text-sm bg-white">
+            <div className="text-center border-b-2 border-black pb-3 mb-3">
+              <div className="text-2xl font-bold">MI RESTAURANTE</div>
+              <div className="text-lg font-bold mt-2">COMANDA DE COCINA</div>
+            </div>
+
+            <div className="border-b border-gray-400 pb-3 mb-3">
+              <div className="flex justify-between mb-1">
+                <span className="font-bold">COMANDA:</span>
+                <span className="font-bold text-lg">{order.id}</span>
+              </div>
+              <div className="flex justify-between mb-1">
+                <span>Fecha:</span>
+                <span>{new Date().toLocaleDateString('es-CO')}</span>
+              </div>
+              <div className="flex justify-between mb-1">
+                <span>Hora:</span>
+                <span className="font-bold text-lg">{order.time}</span>
+              </div>
+              <div className="flex justify-between mb-1">
+                <span>Mesero:</span>
+                <span className="font-bold">{order.waiter}</span>
+              </div>
+              {order.type === 'table' && (
+                <div className="flex justify-between">
+                  <span>Mesa:</span>
+                  <span className="font-bold text-xl">MESA {order.tableNumber}</span>
+                </div>
+              )}
+              {order.type === 'quick' && (
+                <div className="flex justify-between">
+                  <span>Tipo:</span>
+                  <span className="font-bold">PEDIDO RAPIDO</span>
+                </div>
+              )}
+            </div>
+
+            <div className="mb-3">
+              <div className="font-bold text-center mb-2 text-lg border-b border-black pb-1">
+                ITEMS DEL PEDIDO
+              </div>
+              {order.items.map((item, idx) => (
+                <div key={idx} className="mb-3 border-b border-gray-300 pb-2">
+                  <div className="flex justify-between items-start">
+                    <span className="font-bold text-2xl mr-2">{item.quantity}x</span>
+                    <span className="flex-1 font-bold text-base uppercase">{item.name}</span>
+                  </div>
+                  {item.notes && (
+                    <div className="ml-8 mt-1 text-sm bg-yellow-50 p-2 border-l-4 border-yellow-400">
+                      <span className="font-bold">NOTA:</span> {item.notes}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t-2 border-black pt-3 mt-3 text-center">
+              <div className="text-xs mb-2">
+                {new Date().toLocaleString('es-CO')}
+              </div>
+              <div className="font-bold text-sm">
+                BUEN SERVICIO
+              </div>
+            </div>
+          </div>
+
+          <div className="flex gap-2 mt-4">
+            <button
+              onClick={handlePrint}
+              className="flex-1 bg-blue-600 text-white py-2 rounded hover:bg-blue-700 flex items-center justify-center gap-2"
+            >
+              <Printer className="w-4 h-4" />
+              Imprimir
+            </button>
+            <button
+              onClick={handleClose}
+              className="flex-1 bg-gray-600 text-white py-2 rounded hover:bg-gray-700"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const CustomerModal = () => {
+    const handleClose = () => {
+      setShowCustomerModal(false);
+    };
+
+    const handleSave = () => {
+      const nitInput = document.getElementById('customerNit');
+      const nameInput = document.getElementById('customerName');
+      const emailInput = document.getElementById('customerEmail');
+      
+      setCustomer({
+        nit: nitInput.value,
+        name: nameInput.value,
+        email: emailInput.value
+      });
+      setShowCustomerModal(false);
+      showNotification('Cliente agregado', 'success');
+    };
+
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="bg-white rounded-lg p-6 w-96">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold">Datos del Cliente</h3>
+            <button onClick={handleClose}>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">NIT / CC</label>
+              <input type="text" className="w-full border rounded px-3 py-2" placeholder="900123456-1" id="customerNit" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Nombre / Razon Social</label>
+              <input type="text" className="w-full border rounded px-3 py-2" placeholder="Cliente Ejemplo" id="customerName" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Email</label>
+              <input type="email" className="w-full border rounded px-3 py-2" placeholder="cliente@email.com" id="customerEmail" />
+            </div>
+            <button
+              onClick={handleSave}
+              className="w-full bg-blue-600 text-white rounded py-2 hover:bg-blue-700"
+            >
+              Guardar Cliente
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const TablesView = () => {
+    const handleTableClick = (table) => {
+      setSelectedTable(table);
+      setActiveOrderType('tables');
+      setActiveTab('order');
+      if (table.order) {
+        setCurrentOrder(table.order.items);
+        setWaiterName(table.order.waiter);
+      }
+    };
+
+    return (
+      <div className="grid grid-cols-4 gap-4">
+        {tables.map(table => {
+          let borderColor = 'border-green-400 bg-green-50';
+          let statusText = 'Disponible';
+          let statusColor = 'text-green-600';
+          let icon = '✓';
+
+          if (table.status === 'occupied') {
+            borderColor = 'border-red-400 bg-red-50';
+            statusText = 'Ocupada';
+            statusColor = 'text-red-600';
+            icon = '👥';
+          } else if (table.status === 'reserved') {
+            borderColor = 'border-yellow-400 bg-yellow-50';
+            statusText = 'Reservada';
+            statusColor = 'text-yellow-600';
+            icon = '📅';
+          }
+
+          const isSelected = selectedTable && selectedTable.id === table.id;
+          const ringClass = isSelected ? 'ring-4 ring-blue-500' : '';
+
+          return (
+            <div
+              key={table.id}
+              onClick={() => handleTableClick(table)}
+              className={'border-2 rounded-lg p-6 cursor-pointer transition-all hover:shadow-lg ' + borderColor + ' ' + ringClass}
+            >
+              <div className="text-center">
+                <div className="text-4xl mb-2">{icon}</div>
+                <div className="text-2xl font-bold mb-1">Mesa {table.number}</div>
+                <div className="text-sm text-gray-600 mb-2">Capacidad: {table.capacity}</div>
+                <div className={'text-sm font-semibold ' + statusColor}>
+                  {statusText}
+                </div>
+                {table.order && (
+                  <div className="mt-2 text-xs text-gray-600">
+                    {table.order.items.length} items - {table.order.waiter}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const OrderPanel = () => {
+    const handleGoToTables = () => {
+      setActiveOrderType('tables');
+      setActiveTab('tables');
+    };
+
+    const handleQuickOrder = () => {
+      setActiveOrderType('quick');
+      setSelectedTable(null);
+    };
+
+    const handleRemoveTable = () => {
+      setSelectedTable(null);
+      setCurrentOrder([]);
+    };
+
+    const handleRemoveItem = (itemId) => {
+      setCurrentOrder(currentOrder.filter(i => i.id !== itemId));
+    };
+
+    const filteredProducts = products.filter(p => {
+      const categoryMatch = selectedCategory === 'Todos' || p.category === selectedCategory;
+      const searchMatch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         p.code.toLowerCase().includes(searchTerm.toLowerCase());
+      return categoryMatch && searchMatch;
+    });
+
+    return (
+      <div className="grid grid-cols-3 gap-4 h-full">
+        <div className="col-span-2 space-y-4">
+          <div className="flex gap-2 items-center">
+            <button
+              onClick={handleGoToTables}
+              className={'px-4 py-2 rounded flex items-center gap-2 ' + (activeOrderType === 'tables' ? 'bg-blue-600 text-white' : 'bg-gray-200')}
+            >
+              <UtensilsCrossed className="w-4 h-4" />
+              Mesas
+            </button>
+            <button
+              onClick={handleQuickOrder}
+              className={'px-4 py-2 rounded flex items-center gap-2 ' + (activeOrderType === 'quick' ? 'bg-blue-600 text-white' : 'bg-gray-200')}
+            >
+              <Coffee className="w-4 h-4" />
+              Pedido Rapido
+            </button>
+          </div>
+
+          {selectedTable && activeOrderType === 'tables' && (
+            <div className="bg-blue-50 border border-blue-200 rounded p-3">
+              <div className="flex justify-between items-center">
+                <div>
+                  <span className="font-bold text-lg">Mesa {selectedTable.number}</span>
+                  <span className="text-sm text-gray-600 ml-2">- Capacidad: {selectedTable.capacity}</span>
+                </div>
+                <button
+                  onClick={handleRemoveTable}
+                  className="text-red-600 hover:text-red-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="border rounded px-3 py-2"
+            >
+              {categories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Buscar producto..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="flex-1 border rounded px-3 py-2"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 overflow-y-auto" style={{maxHeight: '500px'}}>
+            {filteredProducts.map(product => (
+              <div
+                key={product.id}
+                onClick={() => addToOrder(product)}
+                className="border rounded p-4 hover:bg-blue-50 cursor-pointer transition"
+              >
+                <div className="font-semibold">{product.name}</div>
+                <div className="text-xs text-gray-500">{product.category}</div>
+                <div className="text-lg font-bold text-blue-600 mt-2">
+                  ${product.price.toLocaleString()}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="border rounded p-4 flex flex-col">
+          <h3 className="text-lg font-bold mb-3">
+            {activeOrderType === 'tables' ? 'Orden Mesa' : 'Pedido Rapido'}
+          </h3>
+
+          <div className="mb-3">
+            <label className="block text-sm font-medium mb-1">Mesero</label>
+            <input
+              type="text"
+              value={waiterName}
+              onChange={(e) => setWaiterName(e.target.value)}
+              className="w-full border rounded px-3 py-2"
+              placeholder="Nombre del mesero"
+            />
+          </div>
+
+          <div className="flex-1 overflow-y-auto mb-3 space-y-2">
+            {currentOrder.map(item => (
+              <div key={item.id} className="border rounded p-2">
+                <div className="flex justify-between items-start mb-1">
+                  <div className="flex-1">
+                    <div className="font-semibold text-sm">{item.name}</div>
+                    <div className="text-xs text-gray-600">${item.price.toLocaleString()}</div>
+                  </div>
+                  <button
+                    onClick={() => handleRemoveItem(item.id)}
+                    className="text-red-500 hover:text-red-700"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 mb-2">
+                  <button
+                    onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                    className="border rounded px-2 py-1 text-sm hover:bg-gray-100"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    value={item.quantity}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value);
+                      updateQuantity(item.id, val || 0);
+                    }}
+                    className="w-16 border rounded px-2 py-1 text-center text-sm"
+                  />
+                  <button
+                    onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                    className="border rounded px-2 py-1 text-sm hover:bg-gray-100"
+                  >
+                    +
+                  </button>
+                  <div className="ml-auto font-semibold">
+                    ${(item.price * item.quantity).toLocaleString()}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Notas especiales..."
+                  value={orderNotes[item.id] || ''}
+                  onChange={(e) => updateNotes(item.id, e.target.value)}
+                  className="w-full border rounded px-2 py-1 text-xs"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t pt-3 space-y-2">
+            <div className="flex justify-between text-lg font-bold">
+              <span>Total:</span>
+              <span>${calculateTotal().total.toLocaleString()}</span>
+            </div>
+          </div>
+
+          <div className="space-y-2 mt-3">
+            <button
+              onClick={sendToKitchen}
+              className="w-full bg-orange-600 text-white py-2 rounded hover:bg-orange-700 flex items-center justify-center gap-2"
+            >
+              <ChefHat className="w-4 h-4" />
+              Enviar a Cocina
+            </button>
+            {selectedTable && (
+              <>
+                <button
+                  onClick={() => setShowCustomerModal(true)}
+                  className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 flex items-center justify-center gap-2"
+                >
+                  <FileText className="w-4 h-4" />
+                  Facturar
+                </button>
+                <button
+                  onClick={closeTable}
+                  className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700"
+                >
+                  Cerrar Mesa
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const PendingOrdersView = () => {
+    const updateOrderStatus = (orderId, newStatus) => {
+      setPendingOrders(pendingOrders.map(o => {
+        if (o.id === orderId) {
+          return { ...o, status: newStatus };
+        }
+        return o;
+      }));
+    };
+
+    const handlePrintOrder = (order) => {
+      setOrderToPrint(order);
+      setShowPrintPreview(true);
+    };
+
+    return (
+      <div className="space-y-4">
+        <h3 className="text-xl font-bold">Comandas Pendientes</h3>
+        <div className="grid grid-cols-3 gap-4">
+          {pendingOrders.map(order => {
+            let bgColor = 'border-orange-400 bg-orange-50';
+            if (order.status === 'preparing') {
+              bgColor = 'border-blue-400 bg-blue-50';
+            } else if (order.status === 'ready') {
+              bgColor = 'border-green-400 bg-green-50';
+            }
+
+            return (
+              <div key={order.id} className={'border-2 rounded-lg p-4 ' + bgColor}>
+                <div className="flex justify-between items-start mb-3">
+                  <div>
+                    <div className="font-bold text-lg">{order.id}</div>
+                    {order.type === 'table' ? (
+                      <div className="text-xl font-bold text-blue-600">Mesa {order.tableNumber}</div>
+                    ) : (
+                      <div className="text-sm font-semibold text-purple-600">PEDIDO RAPIDO</div>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm text-gray-600">{order.time}</div>
+                    <div className="text-xs text-gray-500">{order.waiter}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2 mb-3">
+                  {order.items.map((item, idx) => (
+                    <div key={idx} className="text-sm">
+                      <div className="font-semibold">{item.quantity}x {item.name}</div>
+                      {item.notes && (
+                        <div className="text-xs text-gray-600 ml-4">→ {item.notes}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  {order.status === 'pending' && (
+                    <button
+                      onClick={() => updateOrderStatus(order.id, 'preparing')}
+                      className="flex-1 bg-blue-600 text-white py-1 rounded text-sm hover:bg-blue-700"
+                    >
+                      Preparando
+                    </button>
+                  )}
+                  {order.status === 'preparing' && (
+                    <button
+                      onClick={() => updateOrderStatus(order.id, 'ready')}
+                      className="flex-1 bg-green-600 text-white py-1 rounded text-sm hover:bg-green-700"
+                    >
+                      Listo
+                    </button>
+                  )}
+                  {order.status === 'ready' && (
+                    <button
+                      onClick={() => completeOrder(order.id)}
+                      className="flex-1 bg-gray-600 text-white py-1 rounded text-sm hover:bg-gray-700"
+                    >
+                      Completar
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handlePrintOrder(order)}
+                    className="bg-gray-200 text-gray-700 px-3 py-1 rounded text-sm hover:bg-gray-300"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="h-screen flex flex-col bg-gray-50">
+      {notification && (
+        <div className={'fixed top-4 right-4 z-50 px-6 py-3 rounded shadow-lg flex items-center gap-2 text-white ' + 
+          (notification.type === 'success' ? 'bg-green-500' :
+          notification.type === 'error' ? 'bg-red-500' : 'bg-blue-500')}
+        >
+          {notification.type === 'success' ? <Check className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
+          {notification.message}
+        </div>
+      )}
+
+      <div className="bg-blue-600 text-white p-4">
+        <h1 className="text-2xl font-bold">Sistema Restaurante POS</h1>
+      </div>
+
+      <div className="flex border-b bg-white">
+        <button
+          onClick={() => setActiveTab('tables')}
+          className={'px-6 py-3 flex items-center gap-2 ' + 
+            (activeTab === 'tables' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600')}
+        >
+          <Home className="w-5 h-5" />
+          Mesas
+        </button>
+        <button
+          onClick={() => setActiveTab('order')}
+          className={'px-6 py-3 flex items-center gap-2 ' +
+            (activeTab === 'order' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600')}
+        >
+          <ShoppingCart className="w-5 h-5" />
+          Tomar Orden
+        </button>
+        <button
+          onClick={() => setActiveTab('pending')}
+          className={'px-6 py-3 flex items-center gap-2 ' +
+            (activeTab === 'pending' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600')}
+        >
+          <Clock className="w-5 h-5" />
+          Comandas ({pendingOrders.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('products')}
+          className={'px-6 py-3 flex items-center gap-2 ' +
+            (activeTab === 'products' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600')}
+        >
+          <Package className="w-5 h-5" />
+          Productos
+        </button>
+      </div>
+
+      <div className="flex-1 p-6 overflow-auto">
+        {activeTab === 'tables' && <TablesView />}
+        {activeTab === 'order' && <OrderPanel />}
+        {activeTab === 'pending' && <PendingOrdersView />}
+        {activeTab === 'products' && (
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-xl font-bold">Productos</h3>
+              <button className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 flex items-center gap-2">
+                <Plus className="w-5 h-5" />
+                Nuevo Producto
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border bg-white">
+                <thead className="bg-gray-100">
+                  <tr>
+                    <th className="border px-4 py-2 text-left">Codigo</th>
+                    <th className="border px-4 py-2 text-left">Nombre</th>
+                    <th className="border px-4 py-2 text-left">Categoria</th>
+                    <th className="border px-4 py-2 text-right">Precio</th>
+                    <th className="border px-4 py-2 text-right">Stock</th>
+                    <th className="border px-4 py-2 text-center">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map(product => (
+                    <tr key={product.id} className="hover:bg-gray-50">
+                      <td className="border px-4 py-2">{product.code}</td>
+                      <td className="border px-4 py-2">{product.name}</td>
+                      <td className="border px-4 py-2">{product.category}</td>
+                      <td className="border px-4 py-2 text-right">${product.price.toLocaleString()}</td>
+                      <td className="border px-4 py-2 text-right">{product.stock}</td>
+                      <td className="border px-4 py-2 text-center">
+                        <button className="text-blue-600 hover:text-blue-800 mx-1">Editar</button>
+                        <button className="text-red-600 hover:text-red-800 mx-1">Eliminar</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {showPrintPreview && <KitchenPrintPreview order={orderToPrint} />}
+      {showCustomerModal && <CustomerModal />}
+    </div>
+  );
+};
+
+export default RestaurantPOS;
